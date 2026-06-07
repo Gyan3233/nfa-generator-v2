@@ -1,0 +1,35 @@
+{
+  "template": "CLIENT_A",
+  "client_name": "ABC Manufacturing",
+  "industry": "Manufacturing",
+
+  "branding": {
+    "primary_color": "#0A6ED1",
+    "logo": "client_a_logo.png"
+  },
+
+  "currency": "USD",
+
+  "approval_flow": [
+    "Manager",
+    "Director",
+    "VP"
+  ],
+
+  "sections": [
+    "Executive Summary",
+    "Business Requirement",
+    "Supplier Evaluation",
+    "Technical Evaluation",
+    "Commercial Analysis",
+    "Savings Analysis",
+    "Risk Assessment",
+    "Final Recommendation"
+  ],
+
+  "prompt_instructions": [
+    "Focus on cost savings",
+    "Highlight supplier capabilities",
+    "Include implementation risks"
+  ]
+}

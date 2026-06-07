@@ -1,0 +1,34 @@
+{
+  "template": "CLIENT_B",
+  "client_name": "XYZ Technologies",
+  "industry": "IT Services",
+
+  "branding": {
+    "primary_color": "#0070F2",
+    "logo": "client_b_logo.png"
+  },
+
+  "currency": "EUR",
+
+  "approval_flow": [
+    "Manager",
+    "Director"
+  ],
+
+  "sections": [
+    "Executive Summary",
+    "Project Background",
+    "Vendor Comparison",
+    "Technical Assessment",
+    "Commercial Evaluation",
+    "Implementation Considerations",
+    "Risk Assessment",
+    "Recommendation"
+  ],
+
+  "prompt_instructions": [
+    "Focus on scalability",
+    "Evaluate cloud readiness",
+    "Highlight implementation timeline"
+  ]
+}

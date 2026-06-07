@@ -5,6 +5,9 @@ SAP-themed UI | Dynamic data via free APIs | Ariba-ready architecture
 import streamlit as st
 import asyncio, os, json
 from datetime import datetime
+from database.schema import create_tables
+
+create_tables()
 
 # ── Secrets → env vars (must be before any service import) ───────────────────
 for k in ["GROQ_API_KEY","LLM_PROVIDER","DATA_SOURCE","OPENAI_API_KEY"]:
@@ -18,6 +21,7 @@ os.environ.setdefault("OUTPUT_DIR",    "/tmp/nfa_outputs")
 from services.data_source    import DataSourceService
 from services.nfa_generator  import NFAGeneratorService
 from services.document_service import DocumentService
+from services.template_service import load_template
 
 # ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -336,6 +340,39 @@ with st.sidebar:
         format_func=lambda x: "📄 Word Document (.docx)" if x=="docx" else "📑 PDF (.pdf)",
     )
 
+    selected_template = st.selectbox(
+        "Client Template",
+        [
+            "client_a",
+            "client_b",
+            "client_c"
+        ],
+        help="Select client-specific NFA format"
+    )
+    try:
+
+        preview_template = load_template(
+            selected_template
+        )
+
+        st.info(
+            f"""
+        Industry: {preview_template['industry']}
+        Currency: {preview_template['currency']}
+        """
+        )
+
+        st.success(
+            "Approval Flow: "
+            + " → ".join(
+                preview_template["approval_flow"]
+            )
+        )
+
+    except Exception:
+        pass
+    
+
     st.divider()
 
     # Data source info
@@ -469,14 +506,37 @@ with right:
                 st.stop()
 
             # Step 2 — Generate
+            # st.session_state["step"] = 2
+            # st.write("🤖 AI generating NFA content...")
+            # prog.progress(55)
+            # try:
+            #     gen = NFAGeneratorService()
+            #     nfa = run_async(gen.generate(event_data, notes or None))
+            #     st.write("✅ NFA content generated")
+            # except Exception as e:
+            #     st.error(f"Generation failed: {e}")
+            #     st.stop()
             st.session_state["step"] = 2
             st.write("🤖 AI generating NFA content...")
             prog.progress(55)
             try:
+                template = load_template(
+                    selected_template
+                )
+
                 gen = NFAGeneratorService()
-                nfa = run_async(gen.generate(event_data, notes or None))
+
+                nfa = run_async(
+                    gen.generate(
+                        event_data,
+                        template,
+                        notes or None
+                    )
+                )
+
                 st.write("✅ NFA content generated")
             except Exception as e:
+
                 st.error(f"Generation failed: {e}")
                 st.stop()
 
@@ -494,6 +554,7 @@ with right:
         st.session_state["nfa"]       = nfa
         st.session_state["filepath"]  = filepath
         st.session_state["event_data"]= event_data
+        st.session_state["template"] = template
         st.session_state["step"]      = 3
         st.rerun()
 
@@ -503,6 +564,10 @@ with right:
         event_data = st.session_state.get("event_data", {})
         fp         = st.session_state.get("filepath","")
 
+        template = st.session_state.get(
+            "template",
+            {}
+        )
         # ── Download + submit row ──
         col_dl, col_sub = st.columns([1,1])
         with col_dl:
@@ -517,9 +582,25 @@ with right:
                     mime=mime, use_container_width=True, type="primary",
                 )
         with col_sub:
-            if st.button("✅ Submit for Approval", use_container_width=True):
-                st.success("NFA submitted for approval workflow!")
+            if st.button(
+                "✅ Submit for Approval",
+                use_container_width=True
+            ):
 
+                st.session_state[
+                    "approval_status"
+                ] = "SUBMITTED"
+
+                st.success(
+                    "NFA submitted successfully."
+                )
+
+            if "approval_status" in st.session_state:
+
+                st.info(
+                    f"Workflow Status: "
+                    f"{st.session_state['approval_status']}"
+                )    
         # ── Data source + rate info ──
         ds_badge_cls = {"demo":"ds-demo","ariba":"ds-ariba","mock":"ds-mock"}.get(event_data.get("data_source","demo"),"ds-demo")
         rate_html = ""
@@ -549,6 +630,13 @@ with right:
           </div>
           <div style="font-size:13px;font-weight:600;color:#32363A;margin:2px 0;">
             {nfa.get('nfa_title','')}
+          </div>
+          <div style="font-size:11px;color:#0A6ED1;">
+              {template.get('template','')}
+              |  
+              {template.get('client_name','')}
+              |
+              {template.get('industry','')}
           </div>
           <div style="font-size:11px;color:#6A6D70;">
             Event: {nfa.get('event_id')} &nbsp;|&nbsp;

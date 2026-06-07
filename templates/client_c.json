@@ -1,0 +1,36 @@
+{
+  "template": "CLIENT_C",
+  "client_name": "Global Bank",
+  "industry": "Banking",
+
+  "branding": {
+    "primary_color": "#003366",
+    "logo": "client_c_logo.png"
+  },
+
+  "currency": "USD",
+
+  "approval_flow": [
+    "Manager",
+    "Director",
+    "Risk Officer",
+    "CPO"
+  ],
+
+  "sections": [
+    "Executive Summary",
+    "Business Justification",
+    "Supplier Due Diligence",
+    "Compliance Review",
+    "Technical Evaluation",
+    "Commercial Analysis",
+    "Operational Risk Assessment",
+    "Recommendation"
+  ],
+
+  "prompt_instructions": [
+    "Focus on regulatory compliance",
+    "Highlight operational risks",
+    "Include supplier financial stability"
+  ]
+}

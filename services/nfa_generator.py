@@ -16,50 +16,120 @@ OPENAI_API_KEY  = os.getenv("OPENAI_API_KEY", "")
 OPENAI_ENDPOINT = os.getenv("OPENAI_ENDPOINT", "https://api.openai.com/v1/chat/completions")
 OPENAI_MODEL    = os.getenv("OPENAI_MODEL", "gpt-4o")
 
-SYSTEM_PROMPT = """You are a senior procurement specialist at a large enterprise.
-Generate a formal Note for Approval (NFA) document for SAP Ariba sourcing events.
-Return ONLY valid compact JSON. No markdown fences, no explanation, no extra text.
-Use only the data provided. Never invent supplier names, prices or quantities."""
+SYSTEM_PROMPT ="""
+You are a Senior Procurement Director and SAP Ariba sourcing expert.
 
-PROMPT = """Generate NFA JSON using ONLY this data:
+Generate executive-level Notes for Approval (NFA) suitable for:
+
+- Procurement Managers
+- Directors
+- Vice Presidents
+- Chief Procurement Officers
+
+Requirements:
+
+- Return ONLY valid JSON
+- No markdown
+- No commentary
+- No explanations
+- No hallucinated suppliers
+- No hallucinated pricing
+- Use professional procurement language
+- Highlight business value
+- Highlight commercial competitiveness
+- Highlight supplier capability
+- Highlight risks and mitigation
+
+Use only the supplied sourcing data.
+"""
+
+PROMPT = """Generate an enterprise Note for Approval (NFA) using ONLY the provided data.
+
+CLIENT:
+{client_name}
+
+INDUSTRY:
+{industry}
 
 EVENT:
 ID: {event_id} | Title: {event_title} | Commodity: {commodity}
 Qty: {quantity} {unit} | Dept: {department} | Owner: {project_owner}
-Period: {start} to {end} | Suppliers Invited: {invited} | Participated: {participated}
+Period: {start} to {end}
+Suppliers Invited: {invited}
+Participated: {participated}
 
 BIDS (sorted cheapest first — Rank 1 = L1):
 {bids}
 
+MANDATORY SECTIONS:
+{sections}
+
+SPECIAL INSTRUCTIONS:
+{instructions}
+
+IMPORTANT:
+- Use executive procurement language.
+- Do not mention AI.
+- Do not invent supplier names or prices.
+- Focus on business value, commercial competitiveness, supplier capability and risks.
+- Recommendation must be suitable for Director/VP/CPO approval.
+
 Return this exact JSON schema:
+
 {{
   "event_id": "...",
   "nfa_title": "Note for Approval — [commodity] Procurement",
+
   "background": "2-3 formal sentences about this procurement",
-  "supplier_participation": {{"invited": N, "participated": N, "non_responsive": N}},
-  "commercial_summary": [
-    {{"rank":1,"supplier_name":"...","unit_price":N,"currency":"INR",
-      "total_value":N,"technical_score":N,"technically_qualified":true,"l1_indicator":true}},
-    ...
-  ],
-  "technical_evaluation": "Formal 1-2 sentence evaluation summary",
-  "recommendation": {{
-    "recommended_supplier": "...",
-    "reason": "2-3 formal sentences justifying L1 selection"
+
+  "supplier_participation": {{
+      "invited": N,
+      "participated": N,
+      "non_responsive": N
   }},
-  "total_award_value": {{"amount":N,"currency":"INR","quantity":N,"unit":"..."}},
-  "justification": "1-2 sentences on cost-effectiveness and compliance",
-  "approval_request": "Approval is requested to award contract to [supplier].",
-  "prepared_by": "{project_owner}",
-  "department": "{department}"
+
+  "commercial_summary": [
+    {{
+      "rank":1,
+      "supplier_name":"...",
+      "unit_price":N,
+      "currency":"INR",
+      "total_value":N,
+      "technical_score":N,
+      "technically_qualified":true,
+      "l1_indicator":true
+    }}
+  ],
+
+  "technical_evaluation":"Formal evaluation summary",
+
+  "recommendation":{
+      "recommended_supplier":"...",
+      "reason":"Business and commercial justification"
+  },
+
+  "total_award_value":{
+      "amount":N,
+      "currency":"INR",
+      "quantity":N,
+      "unit":"..."
+  },
+
+  "justification":"Cost-effectiveness and compliance justification",
+
+  "approval_request":"Approval request statement",
+
+  "prepared_by":"{project_owner}",
+
+  "department":"{department}"
 }}
 """
 
 
 class NFAGeneratorService:
 
-    async def generate(self, event_data: dict, additional_notes: Optional[str] = None) -> dict:
-        prompt = self._build_prompt(event_data, additional_notes)
+    async def generate(self, event_data: dict,template: dict, additional_notes: Optional[str] = None) -> dict:
+        prompt = self._build_prompt(event_data,template, additional_notes)
         try:
             if LLM_PROVIDER == "groq":
                 raw = await self._call_groq(prompt)
@@ -72,7 +142,7 @@ class NFAGeneratorService:
             logger.warning(f"LLM call failed ({e}) — using rule-based fallback")
             return self._rule_based(event_data)
 
-    def _build_prompt(self, d: dict, notes: Optional[str]) -> str:
+    def _build_prompt(self, d: dict, template: dict, notes: Optional[str]) -> str:
         bids = d.get("bid_summary", [])
         bid_lines = "\n".join(
             f"  Rank {i+1}: {b['supplier_name']} | INR {b['unit_price']:,.0f}/unit | "
@@ -83,13 +153,80 @@ class NFAGeneratorService:
         )
         owner = d.get("project_owner", "Procurement Manager")
         dept  = d.get("department", "Procurement")
+        
+        sections = "\n".join(
+            [f"- {s}" for s in template.get("sections", [])]
+        )
+
+        instructions = "\n".join(
+            [f"- {i}" for i in template.get("prompt_instructions", [])]
+        )
+        
+
         p = PROMPT.format(
-            event_id=d.get("event_id","N/A"), event_title=d.get("event_title","N/A"),
-            commodity=d.get("commodity","N/A"), quantity=d.get("quantity","N/A"),
-            unit=d.get("unit","Units"), department=dept, project_owner=owner,
-            start=d.get("event_start_date","N/A"), end=d.get("event_end_date","N/A"),
-            invited=d.get("suppliers_invited",0), participated=d.get("suppliers_participated",0),
-            bids=bid_lines,
+
+            client_name=template.get(
+                "client_name",
+                "Enterprise Client"
+            ),
+
+            industry=template.get(
+                "industry",
+                "General"
+            ),
+
+            sections=sections,
+
+            instructions=instructions,
+
+            event_id=d.get("event_id", "N/A"),
+
+            event_title=d.get(
+                "event_title",
+                "N/A"
+            ),
+
+            commodity=d.get(
+                "commodity",
+                "N/A"
+            ),
+
+            quantity=d.get(
+                "quantity",
+                "N/A"
+            ),
+
+            unit=d.get(
+                "unit",
+                "Units"
+            ),
+
+            department=dept,
+
+            project_owner=owner,
+
+            start=d.get(
+                "event_start_date",
+                "N/A"
+            ),
+
+            end=d.get(
+                "event_end_date",
+                "N/A"
+            ),
+
+            invited=d.get(
+                "suppliers_invited",
+                0
+                ),
+
+            participated=d.get(
+                "suppliers_participated",
+                0
+            ),
+
+            bids=bid_lines
+
         )
         if notes:
             p += f"\n\nADDITIONAL NOTES: {notes}"
