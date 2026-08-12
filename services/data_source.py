@@ -94,45 +94,80 @@ class DataSourceService:
           - Fetch LIVE product data from FakeStore API.
           - Fetch LIVE supplier names from RandomUser API.
           - Fetch LIVE USD→INR rate from Frankfurter API.
+
+        Resilience: on a locked-down/corporate network, one or more of these
+        domains may be blocked by a proxy that returns an empty/null 200
+        response instead of a normal error. Any failure here (timeout,
+        non-2xx, null/malformed body) falls back to offline demo data so
+        the app never crashes — it just quietly uses synthetic data instead.
         """
         seed = int(hashlib.md5(event_id.encode()).hexdigest(), 16) % 10000
 
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            # 1. Fetch product categories (live)
-            cat_resp = await client.get(f"{FAKESTORE_URL}/products/categories")
-            categories = cat_resp.json() if cat_resp.status_code == 200 else list(CATEGORY_MAP.keys())
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                # 1. Fetch product categories (live)
+                categories = list(CATEGORY_MAP.keys())
+                cat_resp = await client.get(f"{FAKESTORE_URL}/products/categories")
+                cat_json = self._safe_json(cat_resp)
+                if isinstance(cat_json, list) and cat_json:
+                    categories = cat_json
 
-            # 2. Pick category deterministically from event_id seed
-            cat = categories[seed % len(categories)]
-            cat_info = CATEGORY_MAP.get(cat, {"label": cat.title(), "unit": "Units", "qty_range": (100, 500)})
+                # 2. Pick category deterministically from event_id seed
+                cat = categories[seed % len(categories)]
+                cat_info = CATEGORY_MAP.get(cat, {"label": str(cat).title(), "unit": "Units", "qty_range": (100, 500)})
 
-            # 3. Fetch products in that category (live prices)
-            prod_resp = await client.get(f"{FAKESTORE_URL}/products/category/{cat}")
-            products = prod_resp.json() if prod_resp.status_code == 200 else []
+                # 3. Fetch products in that category (live prices)
+                prod_resp = await client.get(f"{FAKESTORE_URL}/products/category/{cat}")
+                prod_json = self._safe_json(prod_resp)
+                products = prod_json if isinstance(prod_json, list) else []
 
-            # 4. Fetch supplier names (live, randomised)
-            n_suppliers_invited = 3 + (seed % 4)        # 3-6 suppliers
-            n_participated = max(2, n_suppliers_invited - (seed % 2))
-            user_resp = await client.get(
-                f"{RANDOMUSER_URL}/?results={n_participated}&nat=in,gb,us&seed={seed}"
+                # 4. Fetch supplier names (live, randomised)
+                n_suppliers_invited = 3 + (seed % 4)        # 3-6 suppliers
+                n_participated = max(2, n_suppliers_invited - (seed % 2))
+                user_resp = await client.get(
+                    f"{RANDOMUSER_URL}/?results={n_participated}&nat=in,gb,us&seed={seed}"
+                )
+                user_json = self._safe_json(user_resp)
+                users = user_json.get("results", []) if isinstance(user_json, dict) else []
+
+                # 5. Fetch live USD → INR exchange rate
+                fx_resp = await client.get(f"{FRANKFURTER_URL}/latest?from=USD&to=INR")
+                fx_json = self._safe_json(fx_resp)
+                usd_to_inr = 83.5   # fallback
+                if isinstance(fx_json, dict):
+                    rates = fx_json.get("rates")
+                    if isinstance(rates, dict) and "INR" in rates:
+                        usd_to_inr = rates["INR"]
+
+            event = self._build_event(
+                event_id=event_id,
+                seed=seed,
+                cat_info=cat_info,
+                products=products,
+                users=users,
+                usd_to_inr=usd_to_inr,
+                n_invited=n_suppliers_invited,
             )
-            users = user_resp.json().get("results", []) if user_resp.status_code == 200 else []
+            # If the live supplier API was blocked/empty, we'd otherwise
+            # produce an event with zero bids — better to use offline mock.
+            if not event.get("bid_summary"):
+                logger.warning(f"No live supplier data available for {event_id} — using offline mock")
+                return self._offline_mock(event_id)
+            return event
 
-            # 5. Fetch live USD → INR exchange rate
-            fx_resp = await client.get(f"{FRANKFURTER_URL}/latest?from=USD&to=INR")
-            usd_to_inr = 83.5   # fallback
-            if fx_resp.status_code == 200:
-                usd_to_inr = fx_resp.json().get("rates", {}).get("INR", 83.5)
+        except Exception as e:
+            logger.warning(f"Live demo API fetch failed for {event_id} ({e}) — using offline mock")
+            return self._offline_mock(event_id)
 
-        return self._build_event(
-            event_id=event_id,
-            seed=seed,
-            cat_info=cat_info,
-            products=products,
-            users=users,
-            usd_to_inr=usd_to_inr,
-            n_invited=n_suppliers_invited,
-        )
+    @staticmethod
+    def _safe_json(resp):
+        """Parse response JSON defensively — returns None on non-2xx, empty/null body, or malformed JSON."""
+        if resp.status_code != 200:
+            return None
+        try:
+            return resp.json()
+        except ValueError:
+            return None
 
     def _build_event(self, event_id, seed, cat_info, products, users, usd_to_inr, n_invited) -> dict:
         """Assemble normalised event dict from fetched API data."""

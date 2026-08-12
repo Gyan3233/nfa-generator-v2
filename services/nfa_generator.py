@@ -59,8 +59,8 @@ Return this exact JSON schema:
 class NFAGeneratorService:
 
     async def generate(self, event_data: dict, additional_notes: Optional[str] = None) -> dict:
-        prompt = self._build_prompt(event_data, additional_notes)
         try:
+            prompt = self._build_prompt(event_data, additional_notes)
             if LLM_PROVIDER == "groq":
                 raw = await self._call_groq(prompt)
             elif LLM_PROVIDER == "openai":
@@ -134,8 +134,10 @@ class NFAGeneratorService:
         return nfa
 
     def _rule_based(self, d: dict) -> dict:
-        bids = d.get("bid_summary", [])
+        bids = d.get("bid_summary") or []
         rec  = d.get("recommended_supplier") or (bids[0] if bids else {})
+        if not isinstance(rec, dict):
+            rec = {}
         curr = rec.get("currency", "INR")
         return {
             "event_id":   d.get("event_id"),
